@@ -1,0 +1,42 @@
+name: Compilar VebVerb (Windows)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configurar
+        run: cmake -S . -B build -A x64 -DVEBVERB_TESTS=ON
+      - name: Compilar
+        run: cmake --build build --config Release --parallel
+      - name: Pruebas del reverb
+        shell: pwsh
+        run: |
+          $t = Get-ChildItem build -Recurse -Filter VebVerbTest.exe | Select-Object -First 1
+          & $t.FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Validar con pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip pluginval
+          $p = Start-Process pluginval/pluginval.exe -Wait -PassThru -NoNewWindow -ArgumentList '--strictness-level 8 --validate-in-process --skip-gui-tests --validate build/VebVerb_artefacts/Release/VST3/VebVerb.vst3'
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Empaquetar
+        shell: pwsh
+        run: Compress-Archive build/VebVerb_artefacts/Release/VST3/VebVerb.vst3 VebVerb-Windows-x64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: VebVerb-Windows-x64
+          path: VebVerb-Windows-x64.zip
+      - name: Publicar descarga
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v1.0.${{ github.run_number }}" VebVerb-Windows-x64.zip --target "$GITHUB_SHA" --title "VebVerb 1.0.${{ github.run_number }}" --notes "VST3 para Windows 64 bits"
