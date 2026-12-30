@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(VebVerb VERSION 1.0.0 LANGUAGES C CXX)
+project(VebVerb VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,6 +32,16 @@ target_compile_definitions(VebVerb PUBLIC
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+# Imagen de fondo: fondo.jpg en la raiz del proyecto
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/fondo.jpg")
+    juce_add_binary_data(VebVerbAssets SOURCES fondo.jpg)
+    set_target_properties(VebVerbAssets PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+    target_link_libraries(VebVerb PRIVATE VebVerbAssets)
+    target_compile_definitions(VebVerb PRIVATE VEBVERB_HAS_BACKGROUND=1)
+else()
+    message(WARNING "Falta fondo.jpg: el plugin se compila sin la imagen de fondo")
+endif()
 
 target_link_libraries(VebVerb
     PRIVATE juce::juce_audio_utils juce::juce_dsp

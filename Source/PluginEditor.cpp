@@ -1,8 +1,11 @@
 #include "PluginEditor.h"
+#if VEBVERB_HAS_BACKGROUND
+ #include "BinaryData.h"
+#endif
 
 namespace
 {
-constexpr int baseW = 920, baseH = 560;
+constexpr int baseW = 1100, baseH = 700;
 
 juce::Font font (float height, bool bold = false)
 {
@@ -94,10 +97,10 @@ void TailView::paint (juce::Graphics& g)
 {
     const auto p = processor.readParams();
     const auto r = getLocalBounds().toFloat();
-    g.setColour (night.darker (0.35f));
+    g.setColour (night.darker (0.35f).withAlpha (0.78f));
     g.fillRoundedRectangle (r, 14.0f);
 
-    const auto plot = r.reduced (18.0f, 14.0f).withTrimmedTop (22.0f);
+    const auto plot = r.reduced (18.0f, 12.0f).withTrimmedTop (20.0f);
     const float pre = p.preDelayMs * 0.001f;
     const float span = juce::jlimit (1.0f, 32.0f, pre + p.decay * 1.1f);
     const auto xOf = [&] (float sec) { return plot.getX() + plot.getWidth() * sec / span; };
@@ -151,12 +154,29 @@ Panel::Panel (VebVerbProcessor& p) : processor (p), tail (p)
 {
     addAndMakeVisible (tail);
 
+   #if VEBVERB_HAS_BACKGROUND
+    background = juce::ImageCache::getFromMemory (BinaryData::fondo_jpg, BinaryData::fondo_jpgSize);
+   #endif
+
+    // Tres filas de siete: espacio, tono y efectos
     const std::pair<const char*, const char*> defs[] = {
-        { "predelay", "Pre-delay" }, { "size", "Size" }, { "decay", "Decay" }, { "damping", "Damping" },
-        { "diffusion", "Diffusion" }, { "mix", "Mix" }, { "early", "Early" }, { "mod", "Modulation" },
-        { "lowcut", "Low cut" }, { "highcut", "High cut" }, { "width", "Width" } };
+        { "predelay", "Pre-delay" }, { "size", "Size" }, { "decay", "Decay" }, { "diffusion", "Diffusion" },
+        { "early", "Early" }, { "damping", "Damping" }, { "bassdecay", "Bass decay" },
+        { "bassfreq", "Bass freq" }, { "lowcut", "Low cut" }, { "highcut", "High cut" }, { "tone", "Tone" },
+        { "mod", "Modulation" }, { "modrate", "Mod rate" }, { "width", "Width" },
+        { "shimmer", "Shimmer" }, { "drive", "Drive" }, { "duck", "Ducking" }, { "release", "Release" },
+        { "gate", "Gate" }, { "mix", "Mix" } };
     for (auto& d : defs)
         addAndMakeVisible (knobs.add (new Knob (p.apvts, d.first, d.second)));
+
+    for (auto* b : { &previous, &preset, &next, &save, &load })
+        addAndMakeVisible (b);
+    previous.onClick = [this] { processor.stepPreset (-1); };
+    next.onClick = [this] { processor.stepPreset (1); };
+    preset.onClick = [this] { showPresetMenu(); };
+    save.onClick = [this] { choosePreset (true); };
+    load.onClick = [this] { choosePreset (false); };
+    preset.setButtonText (p.presetName());
 
     auto* modeParam = p.apvts.getParameter ("mode");
     for (int i = 0; i < veb::kModes; ++i)
@@ -191,48 +211,100 @@ void Panel::timerCallback()
     const float level = juce::jmin (1.0f, processor.outputLevel.exchange (0.0f));
     tail.glow = juce::jmax (level, tail.glow * 0.88f);
     tail.repaint();
+    preset.setButtonText (processor.presetName());
+}
+
+void Panel::showPresetMenu()
+{
+    juce::PopupMenu menu;
+    const auto names = processor.factoryNames();
+    const auto files = processor.userPresets();
+    menu.addSectionHeader ("Fabrica");
+    for (int i = 0; i < names.size(); ++i)
+        menu.addItem (i + 1, names[i]);
+    if (! files.isEmpty())
+    {
+        menu.addSectionHeader ("Mis presets");
+        for (int i = 0; i < files.size(); ++i)
+            menu.addItem (1000 + i, files[i].getFileNameWithoutExtension());
+    }
+    juce::Component::SafePointer<Panel> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (preset).withParentComponent (getParentComponent()),
+                        [safe, files] (int result)
+    {
+        if (safe == nullptr || result == 0) return;
+        if (result >= 1000) safe->processor.loadPreset (files[result - 1000]);
+        else safe->processor.loadFactory (result - 1);
+    });
+}
+
+void Panel::choosePreset (bool saving)
+{
+    const auto folder = VebVerbProcessor::presetFolder();
+    folder.createDirectory();
+    chooser = std::make_unique<juce::FileChooser> (saving ? "Guardar preset" : "Cargar preset", folder, "*.vebpreset");
+    const int chooserFlags = juce::FileBrowserComponent::canSelectFiles
+                    | (saving ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
+                              : juce::FileBrowserComponent::openMode);
+    juce::Component::SafePointer<Panel> safe (this);
+    chooser->launchAsync (chooserFlags, [safe, saving] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (safe == nullptr || file == juce::File()) return;
+        const bool ok = saving ? safe->processor.savePreset (file.withFileExtension ("vebpreset"))
+                               : safe->processor.loadPreset (file);
+        if (! ok)
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                .withTitle ("VebVerb")
+                .withMessage (saving ? "No se pudo guardar el preset." : "Ese archivo no es un preset de VebVerb.")
+                .withButton ("OK")
+                .withAssociatedComponent (safe.getComponent()), nullptr);
+    });
 }
 
 void Panel::paint (juce::Graphics& g)
 {
     g.setGradientFill (juce::ColourGradient (plum, 0.0f, 0.0f, night, 0.0f, (float) baseH, false));
     g.fillAll();
+    if (background.isValid())
+        g.drawImage (background, getLocalBounds().toFloat());
 
     g.setColour (ivory);
-    g.setFont (juce::Font (juce::FontOptions ("Georgia", 30.0f, juce::Font::italic)));
-    g.drawText ("VebVerb", 26, 14, 200, 40, juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions ("Georgia", 34.0f, juce::Font::italic)));
+    g.drawText ("VebVerb", 18, 10, 180, 40, juce::Justification::centredLeft);
 
-    g.setColour (edge);
-    g.fillRect (26, 396, baseW - 52, 1);
+    const char* titles[] = { "Espacio", "Tono", "Efectos y mezcla" };
+    g.setFont (font (12.0f, true));
+    for (int row = 0; row < 3; ++row)
+    {
+        const juce::Rectangle<int> r (16, 262 + row * 144, 686, 138);
+        g.setColour (night.withAlpha (0.76f));
+        g.fillRoundedRectangle (r.toFloat(), 14.0f);
+        g.setColour (brass);
+        g.drawText (titles[row], r.reduced (14, 7).removeFromTop (14), juce::Justification::left);
+    }
 }
 
 void Panel::resized()
 {
-    int x = 190;
+    previous.setBounds (206, 16, 30, 30);
+    preset.setBounds (240, 16, 230, 30);
+    next.setBounds (474, 16, 30, 30);
+    save.setBounds (514, 16, 90, 30);
+    load.setBounds (610, 16, 90, 30);
+    bypass.setBounds (baseW - 100, 16, 84, 30);
+
+    int x = 16;
     for (auto* b : modeButtons)
     {
-        b->setBounds (x, 20, 88, 28);
-        x += 93;
+        b->setBounds (x, 58, 111, 28);
+        x += 115;
     }
-    bypass.setBounds (baseW - 26 - 74, 20, 74, 28);
+    tail.setBounds (16, 96, 686, 156);
 
-    tail.setBounds (26, 66, baseW - 52, 176);
-
-    // Fila principal: Decay grande en el centro
-    const int main[] = { 0, 1, 2, 3, 4 };
-    const int mainX[] = { 40, 205, 370, 562, 740 };
-    for (int i : main)
-    {
-        const bool big = i == 2;
-        knobs[i]->setBounds (mainX[i] + (big ? -5 : 5), big ? 250 : 270, big ? 190 : 135, big ? 142 : 116);
-    }
-
-    // Fila inferior: mezcla y tono
-    const int w = (baseW - 52) / 6;
-    for (int i = 5; i < knobs.size(); ++i)
-        knobs[i]->setBounds (26 + (i - 5) * w, 410, w, 100);
-
-    freeze.setBounds (baseW / 2 - 60, 516, 120, 30);
+    for (int i = 0; i < knobs.size(); ++i)
+        knobs[i]->setBounds (16 + (i % 7) * 98, 283 + (i / 7) * 144, 98, 112);
+    freeze.setBounds (16 + 6 * 98 + 6, 283 + 2 * 144 + 42, 86, 34);
 }
 }
 

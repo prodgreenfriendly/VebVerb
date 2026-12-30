@@ -76,6 +76,35 @@ int main (int argc, char** argv)
     q.setStateInformation (state.getData(), (int) state.getSize());
     check (std::abs (q.readParams().size - 0.9f) < 0.001f && q.readParams().freeze, "estado no restaurado");
 
+    // Presets de fabrica: deben sonar sin valores invalidos
+    VebVerbProcessor f;
+    f.prepareToPlay (48000.0, 512);
+    for (int i = 0; i < f.factoryNames().size(); ++i)
+    {
+        f.loadFactory (i);
+        f.reset();
+        check (run (f, 48000.0, 1.0, true) > 0.0f, "preset sin sonido " + juce::String (i));
+    }
+
+    // Guardar y cargar un archivo
+    const auto file = juce::File::createTempFile (".vebpreset");
+    f.loadFactory (5);
+    check (f.savePreset (file), "no se guarda el preset");
+    f.loadFactory (0);
+    check (f.loadPreset (file) && std::abs (f.readParams().shimmer - 0.45f) < 0.001f, "preset no restaurado");
+    file.replaceWithText ("esto no es un preset");
+    check (! f.loadPreset (file), "acepta un archivo invalido");
+    file.deleteFile();
+
+    // Peor caso: todo al maximo durante un minuto
+    f.loadFactory (0);
+    for (auto id : { "shimmer", "drive", "mod" }) set (f, id, 1.0f);
+    set (f, "decay", 30.0f);
+    set (f, "bassdecay", 2.0f);
+    set (f, "mix", 1.0f);
+    f.reset();
+    run (f, 48000.0, 60.0, true);
+
     if (argc > 1)
     {
         VebVerbProcessor v;

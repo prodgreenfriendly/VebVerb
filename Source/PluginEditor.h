@@ -38,12 +38,17 @@ struct Panel : juce::Component, private juce::Timer
     void paint (juce::Graphics&) override;
     void resized() override;
     void timerCallback() override;
+    void showPresetMenu();
+    void choosePreset (bool saving);
 
     VebVerbProcessor& processor;
     TailView tail;
     juce::OwnedArray<Knob> knobs;
     juce::OwnedArray<juce::TextButton> modeButtons;
-    juce::TextButton freeze { "Freeze" }, bypass { "Bypass" };
+    juce::TextButton freeze { "Freeze" }, bypass { "Bypass" }, previous { "<" }, next { ">" },
+                     preset, save { "Guardar" }, load { "Cargar" };
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::Image background;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> freezeAtt, bypassAtt;
     std::unique_ptr<juce::ParameterAttachment> modeAtt;
 };

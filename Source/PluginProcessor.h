@@ -31,11 +31,23 @@ public:
 
     veb::Params readParams() const;
 
+    // Presets: primero los de fabrica y despues los archivos .vebpreset del usuario
+    static juce::File presetFolder();
+    juce::StringArray factoryNames() const;
+    juce::Array<juce::File> userPresets() const;
+    void loadFactory (int index);
+    bool loadPreset (const juce::File&);
+    bool savePreset (const juce::File&);
+    void stepPreset (int direction);
+    juce::String presetName() const { return apvts.state.getProperty ("preset", "Default").toString(); }
+
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> outputLevel { 0.0f };
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void setValue (const char* id, float value);
+    void resetToDefaults();
     veb::Engine engine;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VebVerbProcessor)
 };
